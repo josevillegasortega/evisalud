@@ -1,13 +1,26 @@
 from http.server import BaseHTTPRequestHandler
 import urllib.parse
+import urllib.request
+import json
 import re
-import requests
 
 EMAIL = "evaluador@evisalud.org"
 HEADERS = {
     "User-Agent": f"Evisalud-INSPECT-SR/1.1.2 (mailto:{EMAIL})",
     "Accept": "application/json",
 }
+
+
+def fetch_json(url, params=None, timeout=7):
+    if params:
+        query_string = urllib.parse.urlencode(params)
+        sep = "&" if "?" in url else "?"
+        url = f"{url}{sep}{query_string}"
+    req = urllib.request.Request(url, headers=HEADERS)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        if resp.status == 200:
+            return json.loads(resp.read().decode("utf-8"))
+    return None
 
 
 def clean_doi(raw_doi):
@@ -27,22 +40,16 @@ def evaluate_domain_1(raw_doi, title):
     try:
         if doi:
             enc = urllib.parse.quote(doi, safe="/")
-            r = requests.get(
+            oa_work = fetch_json(
                 f"https://api.openalex.org/works/https://doi.org/{enc}",
                 params={"mailto": EMAIL},
-                headers=HEADERS,
-                timeout=7,
             )
-            if r.status_code == 200:
-                oa_work = r.json()
         if not oa_work and title:
-            r = requests.get(
+            data = fetch_json(
                 "https://api.openalex.org/works",
                 params={"search": title.strip()[:250], "per-page": 1, "mailto": EMAIL},
-                headers=HEADERS,
-                timeout=7,
             )
-            res = r.json().get("results", []) if r.status_code == 200 else []
+            res = data.get("results", []) if data else []
             if res:
                 oa_work = res[0]
                 if not doi and oa_work.get("doi"):
@@ -54,13 +61,9 @@ def evaluate_domain_1(raw_doi, title):
     if doi:
         try:
             enc_cr = urllib.parse.quote(doi, safe="")
-            r = requests.get(
-                f"https://api.crossref.org/works/{enc_cr}",
-                headers=HEADERS,
-                timeout=7,
-            )
-            if r.status_code == 200:
-                cr_msg = r.json().get("message", {})
+            cr_data = fetch_json(f"https://api.crossref.org/works/{enc_cr}")
+            if cr_data:
+                cr_msg = cr_data.get("message", {})
         except Exception:
             cr_msg = None
 
@@ -120,14 +123,15 @@ def evaluate_domain_1(raw_doi, title):
         for full_id, name in targets.items():
             aid = full_id.split("/")[-1]
             try:
-                ar = requests.get(
+                adata = fetch_json(
                     "https://api.openalex.org/works",
-                    params={"filter": f"authorships.author.id:{aid},is_retracted:true", "per-page": 2, "mailto": EMAIL},
-                    headers=HEADERS,
-                    timeout=7,
+                    params={
+                        "filter": f"authorships.author.id:{aid},is_retracted:true",
+                        "per-page": 2,
+                        "mailto": EMAIL,
+                    },
                 )
-                if ar.status_code == 200:
-                    adata = ar.json()
+                if adata:
                     cnt = adata.get("meta", {}).get("count", 0)
                     if cnt > 0:
                         obras = [w.get("title", "Sin título") for w in adata.get("results", [])]
