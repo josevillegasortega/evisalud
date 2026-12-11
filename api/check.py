@@ -166,12 +166,15 @@ def evaluate_domain_1(raw_doi: str | None, title: str | None) -> str:
         f"=> JUICIO DEL DOMINIO 1: {juicio}\n"
     )
 
-
+@app.get("/", response_class=PlainTextResponse)
 @app.get("/api/check", response_class=PlainTextResponse)
 def check_endpoint(
-    doi: str | None = Query(default=None),
-    title: str | None = Query(default=None),
+    doi: str = Query(default=""),
+    title: str = Query(default=""),
 ):
-    if not doi and not title:
-        return "Uso: /api/check?doi=10.xxxx/xxxx o /api/check?title=Titulo+del+estudio"
-    return evaluate_domain_1(doi, title)
+    try:
+        if not doi and not title:
+            return "Uso: /api/check?doi=10.xxxx/xxxx o /api/check?title=Titulo+del+estudio"
+        return evaluate_domain_1(doi or None, title or None)
+    except Exception as exc:
+        return f"Error controlado: {type(exc).__name__}: {exc}"
