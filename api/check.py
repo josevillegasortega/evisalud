@@ -1,10 +1,7 @@
-import re
+from http.server import BaseHTTPRequestHandler
 import urllib.parse
+import re
 import requests
-from fastapi import FastAPI, Query
-from fastapi.responses import PlainTextResponse
-
-app = FastAPI()
 
 EMAIL = "evaluador@evisalud.org"
 HEADERS = {
@@ -13,7 +10,7 @@ HEADERS = {
 }
 
 
-def clean_doi(raw_doi: str | None) -> str | None:
+def clean_doi(raw_doi):
     if not raw_doi:
         return None
     doi = urllib.parse.unquote(raw_doi).strip()
@@ -23,7 +20,7 @@ def clean_doi(raw_doi: str | None) -> str | None:
     return doi if doi.startswith("10.") else None
 
 
-def evaluate_domain_1(raw_doi: str | None, title: str | None) -> str:
+def evaluate_domain_1(raw_doi, title):
     doi = clean_doi(raw_doi)
     oa_work = None
 
@@ -166,15 +163,24 @@ def evaluate_domain_1(raw_doi: str | None, title: str | None) -> str:
         f"=> JUICIO DEL DOMINIO 1: {juicio}\n"
     )
 
-@app.get("/", response_class=PlainTextResponse)
-@app.get("/api/check", response_class=PlainTextResponse)
-def check_endpoint(
-    doi: str = Query(default=""),
-    title: str = Query(default=""),
-):
-    try:
-        if not doi and not title:
-            return "Uso: /api/check?doi=10.xxxx/xxxx o /api/check?title=Titulo+del+estudio"
-        return evaluate_domain_1(doi or None, title or None)
-    except Exception as exc:
-        return f"Error controlado: {type(exc).__name__}: {exc}"
+
+class handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        try:
+            parsed = urllib.parse.urlparse(self.path)
+            params = urllib.parse.parse_qs(parsed.query)
+            doi = params.get("doi", [None])[0]
+            title = params.get("title", [None])[0]
+
+            if not doi and not title:
+                body = "Uso: /api/check?doi=10.xxxx/xxxx o /api/check?title=Titulo+del+estudio"
+            else:
+                body = evaluate_domain_1(doi, title)
+        except Exception as exc:
+            body = f"Error controlado: {type(exc).__name__}: {exc}"
+
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body.encode("utf-8"))
