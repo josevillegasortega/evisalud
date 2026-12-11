@@ -1,13 +1,17 @@
-from http.server import BaseHTTPRequestHandler
-import urllib.parse
 import re
+import urllib.parse
 import requests
+from fastapi import FastAPI, Query
+from fastapi.responses import PlainTextResponse
+
+app = FastAPI()
 
 EMAIL = "evaluador@evisalud.org"
 HEADERS = {
     "User-Agent": f"Evisalud-INSPECT-SR/1.1.2 (mailto:{EMAIL})",
     "Accept": "application/json",
 }
+
 
 def clean_doi(raw_doi: str | None) -> str | None:
     if not raw_doi:
@@ -17,6 +21,7 @@ def clean_doi(raw_doi: str | None) -> str | None:
     doi = re.sub(r"^doi:\s*", "", doi, flags=re.IGNORECASE)
     doi = doi.rstrip(".,;)]}> \t\n\r")
     return doi if doi.startswith("10.") else None
+
 
 def evaluate_domain_1(raw_doi: str | None, title: str | None) -> str:
     doi = clean_doi(raw_doi)
@@ -161,20 +166,12 @@ def evaluate_domain_1(raw_doi: str | None, title: str | None) -> str:
         f"=> JUICIO DEL DOMINIO 1: {juicio}\n"
     )
 
-class handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        parsed = urllib.parse.urlparse(self.path)
-        params = urllib.parse.parse_qs(parsed.query)
-        doi = params.get("doi", [None])[0]
-        title = params.get("title", [None])[0]
 
-        if not doi and not title:
-            body = "Uso: /api/check?doi=10.xxxx/xxxx o /api/check?title=Titulo+del+estudio"
-        else:
-            body = evaluate_domain_1(doi, title)
-
-        self.send_response(200)
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.end_headers()
-        self.wfile.write(body.encode("utf-8"))
+@app.get("/api/check", response_class=PlainTextResponse)
+def check_endpoint(
+    doi: str | None = Query(default=None),
+    title: str | None = Query(default=None),
+):
+    if not doi and not title:
+        return "Uso: /api/check?doi=10.xxxx/xxxx o /api/check?title=Titulo+del+estudio"
+    return evaluate_domain_1(doi, title)
